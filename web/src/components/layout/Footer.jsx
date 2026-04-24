@@ -197,16 +197,16 @@ const FooterBar = () => {
 
           <div className='text-sm'>
             <span className='!text-semi-color-text-1'>
-              {t('设计与开发由')}{' '}
+              {t('设计与开发由')}{' 汉邦高科'}
             </span>
-            <a
+            {/* <a
               href='https://github.com/QuantumNous/new-api'
               target='_blank'
               rel='noopener noreferrer'
               className='!text-semi-color-primary font-medium'
             >
               New API
-            </a>
+            </a> */}
           </div>
         </div>
       </footer>

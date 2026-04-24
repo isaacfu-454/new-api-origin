@@ -588,12 +588,12 @@ const PersonalSetting = () => {
             </div>
 
             {/* 右侧：其他设置 */}
-            <NotificationSettings
+            {/* <NotificationSettings
               t={t}
               notificationSettings={notificationSettings}
               handleNotificationSettingChange={handleNotificationSettingChange}
               saveNotificationSettings={saveNotificationSettings}
-            />
+            /> */}
           </div>
         </div>
       </div>

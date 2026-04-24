@@ -659,6 +659,7 @@ const AccountManagement = ({
                 </Card>
 
                 {/* Passkey 设置 */}
+                {1==1 ? null : /* 先隐藏 Passkey 功能，等后端准备好再放开 */
                 <Card className='!rounded-xl w-full'>
                   <div className='flex flex-col sm:flex-row items-start sm:justify-between gap-4'>
                     <div className='flex items-start w-full sm:w-auto'>
@@ -728,9 +729,10 @@ const AccountManagement = ({
                     </Button>
                   </div>
                 </Card>
+                }
 
                 {/* 两步验证设置 */}
-                <TwoFASetting t={t} />
+                {/* <TwoFASetting t={t} /> */}
 
                 {/* 危险区域 */}
                 <Card className='!rounded-xl w-full'>

@@ -31,3 +31,7 @@ data/
 .gopath
 
 token_estimator_test.go
+
+/dist
+/pprof/*.pprof
+pnpm-lock.yaml
