@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/audit"
 	"github.com/QuantumNous/new-api/relay/channel/openrouter"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -122,6 +123,8 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	var streamItems []string // store stream items
 	var lastStreamData string
 	var secondLastStreamData string // 存储倒数第二个stream data，用于音频模型
+	observer := audit.NewObserver()
+	auditState := NewStreamAuditState()
 
 	// 检查是否为音频模型
 	isAudioModel := strings.Contains(strings.ToLower(model), "audio")
@@ -134,6 +137,10 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			}
 		}
 		if len(data) > 0 {
+			var streamResp dto.ChatCompletionsStreamResponse
+			if err := common.UnmarshalJsonStr(data, &streamResp); err == nil {
+				ObserveChatCompletionsStreamResponse(observer, &streamResp, auditState)
+			}
 			// 对音频模型，保存倒数第二个stream data
 			if isAudioModel && lastStreamData != "" {
 				secondLastStreamData = lastStreamData
@@ -142,7 +149,7 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 			lastStreamData = data
 			streamItems = append(streamItems, data)
 		}
-	})
+	}, observer)
 
 	// 对音频模型，从倒数第二个stream data中提取usage信息
 	if isAudioModel && secondLastStreamData != "" {
@@ -186,6 +193,10 @@ func OaiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Re
 	}
 
 	applyUsagePostProcessing(info, usage, common.StringToByteSlice(lastStreamData))
+	observer.OnUsage(*usage)
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureStreamSummary(observer.Snapshot())
+	}
 
 	HandleFinalResponse(c, info, lastStreamData, responseId, createAt, model, systemFingerprint, usage, containStreamUsage)
 
@@ -295,6 +306,11 @@ func OpenaiHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 	}
 
 	service.IOCopyBytesGracefully(c, resp, responseBody)
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureUsage(&simpleResponse.Usage)
+		summary := audit.BuildOpenAITextResponseSummary(&simpleResponse)
+		auditCtx.CaptureResponseSummary(summary)
+	}
 
 	return &simpleResponse.Usage, nil
 }
@@ -589,6 +605,9 @@ func OpenaiHandlerWithUsage(c *gin.Context, info *relaycommon.RelayInfo, resp *h
 		usageResp.PromptTokensDetails.TextTokens += usageResp.InputTokensDetails.TextTokens
 	}
 	applyUsagePostProcessing(info, &usageResp.Usage, responseBody)
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureUsage(&usageResp.Usage)
+	}
 	return &usageResp.Usage, nil
 }
 

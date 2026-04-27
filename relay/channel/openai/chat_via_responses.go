@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/audit"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
@@ -87,6 +88,11 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	}
 
 	service.IOCopyBytesGracefully(c, resp, responseBody)
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureUsage(usage)
+		summary := audit.BuildOpenAITextResponseSummary(chatResp)
+		auditCtx.CaptureResponseSummary(summary)
+	}
 	return usage, nil
 }
 
@@ -118,6 +124,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 	toolCallCanonicalIDByItemID := make(map[string]string)
 	hasSentReasoningSummary := false
 	needsReasoningSummarySeparator := false
+	observer := audit.NewObserver()
 	//reasoningSummaryTextByKey := make(map[string]string)
 
 	if info.RelayFormat == types.RelayFormatClaude && info.ClaudeConvertInfo == nil {
@@ -285,6 +292,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			return false
 		}
 		sawToolCall = true
+		observer.OnToolCall(name, callID, audit.ToolPayloadFromJSONString(toolCallArgsByID[callID]))
 
 		// Include tool call data in the local builder for fallback token estimation.
 		if tool.Function.Name != "" {
@@ -366,6 +374,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 			if streamResp.Delta != "" {
 				outputText.WriteString(streamResp.Delta)
 				usageText.WriteString(streamResp.Delta)
+				observer.OnTextDelta(streamResp.Delta)
 				delta := streamResp.Delta
 				chunk := &dto.ChatCompletionsStreamResponse{
 					Id:      responseId,
@@ -487,6 +496,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 				if sawToolCall && outputText.Len() == 0 {
 					finishReason = "tool_calls"
 				}
+				observer.OnFinish(finishReason)
 				stop := helper.GenerateStopResponse(responseId, createAt, model, finishReason)
 				if !sendChatChunk(stop) {
 					sr.Stop(streamErr)
@@ -509,7 +519,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 
 		default:
 		}
-	})
+	}, observer)
 
 	if streamErr != nil {
 		return nil, streamErr
@@ -532,6 +542,7 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 		if sawToolCall && outputText.Len() == 0 {
 			finishReason = "tool_calls"
 		}
+		observer.OnFinish(finishReason)
 		stop := helper.GenerateStopResponse(responseId, createAt, model, finishReason)
 		if !sendChatChunk(stop) {
 			return nil, streamErr
@@ -545,6 +556,10 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 
 	if info.RelayFormat == types.RelayFormatOpenAI {
 		helper.Done(c)
+	}
+	observer.OnUsage(*usage)
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureStreamSummary(observer.Snapshot())
 	}
 	return usage, nil
 }

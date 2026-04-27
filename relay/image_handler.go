@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/audit"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
@@ -126,11 +127,12 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		info.PriceData.AddOtherRatio("n", float64(imageN))
 	}
 
-	if usage.(*dto.Usage).TotalTokens == 0 {
-		usage.(*dto.Usage).TotalTokens = 1
+	usageDto := usage.(*dto.Usage)
+	if usageDto.TotalTokens == 0 {
+		usageDto.TotalTokens = 1
 	}
-	if usage.(*dto.Usage).PromptTokens == 0 {
-		usage.(*dto.Usage).PromptTokens = 1
+	if usageDto.PromptTokens == 0 {
+		usageDto.PromptTokens = 1
 	}
 
 	quality := "standard"
@@ -150,6 +152,12 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 		logContent = append(logContent, fmt.Sprintf("生成数量 %d", imageN))
 	}
 
-	service.PostTextConsumeQuota(c, info, usage.(*dto.Usage), logContent)
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureUsage(usageDto)
+		summary := audit.BuildImageSummary(int(imageN), quality, request.Size)
+		auditCtx.CaptureResponseSummary(summary)
+	}
+
+	service.PostTextConsumeQuota(c, info, usageDto, logContent)
 	return nil
 }

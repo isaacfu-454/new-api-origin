@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/audit"
 	"github.com/QuantumNous/new-api/relay/channel/openrouter"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -781,7 +782,7 @@ func FormatClaudeResponseInfo(claudeResponse *dto.ClaudeResponse, oaiResponse *d
 	return true
 }
 
-func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claudeInfo *ClaudeResponseInfo, data string) *types.NewAPIError {
+func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claudeInfo *ClaudeResponseInfo, data string, observers ...*audit.Observer) *types.NewAPIError {
 	var claudeResponse dto.ClaudeResponse
 	err := common.UnmarshalJsonStr(data, &claudeResponse)
 	if err != nil {
@@ -796,6 +797,30 @@ func HandleStreamResponseData(c *gin.Context, info *relaycommon.RelayInfo, claud
 	}
 	if claudeResponse.Delta != nil && claudeResponse.Delta.StopReason != nil {
 		maybeMarkClaudeRefusal(c, *claudeResponse.Delta.StopReason)
+	}
+	var observer *audit.Observer
+	if len(observers) > 0 {
+		observer = observers[0]
+	}
+	if observer != nil {
+		switch claudeResponse.Type {
+		case "content_block_delta":
+			if claudeResponse.Delta != nil && claudeResponse.Delta.Text != nil {
+				observer.OnTextDelta(*claudeResponse.Delta.Text)
+			}
+		case "content_block_start":
+			if claudeResponse.ContentBlock != nil && claudeResponse.ContentBlock.Type == "tool_use" {
+				observer.OnToolCall(
+					claudeResponse.ContentBlock.Name,
+					claudeResponse.ContentBlock.Id,
+					audit.ToolPayloadFromValue(claudeResponse.ContentBlock.Input),
+				)
+			}
+		case "message_delta":
+			if claudeResponse.Delta != nil && claudeResponse.Delta.StopReason != nil {
+				observer.OnFinish(stopReasonClaude2OpenAI(*claudeResponse.Delta.StopReason))
+			}
+		}
 	}
 	if info.RelayFormat == types.RelayFormatClaude {
 		FormatClaudeResponseInfo(&claudeResponse, nil, claudeInfo)
@@ -874,18 +899,23 @@ func ClaudeStreamHandler(c *gin.Context, resp *http.Response, info *relaycommon.
 		ResponseText: strings.Builder{},
 		Usage:        &dto.Usage{},
 	}
+	observer := audit.NewObserver()
 	var err *types.NewAPIError
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
-		err = HandleStreamResponseData(c, info, claudeInfo, data)
+		err = HandleStreamResponseData(c, info, claudeInfo, data, observer)
 		if err != nil {
 			sr.Stop(err)
 		}
-	})
+	}, observer)
 	if err != nil {
 		return nil, err
 	}
 
 	HandleStreamFinalResponse(c, info, claudeInfo)
+	observer.OnUsage(*claudeInfo.Usage)
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureStreamSummary(observer.Snapshot())
+	}
 	return claudeInfo.Usage, nil
 }
 
@@ -950,9 +980,21 @@ func ClaudeHandler(c *gin.Context, resp *http.Response, info *relaycommon.RelayI
 	if common.DebugEnabled {
 		println("responseBody: ", string(responseBody))
 	}
+	var claudeResponse dto.ClaudeResponse
+	if err := common.Unmarshal(responseBody, &claudeResponse); err == nil {
+		openaiSummarySource := ResponseClaude2OpenAI(&claudeResponse)
+		if auditCtx := audit.FromGin(c); auditCtx != nil {
+			auditCtx.CaptureUsage(claudeInfo.Usage)
+			summary := audit.BuildOpenAITextResponseSummary(openaiSummarySource)
+			auditCtx.CaptureResponseSummary(summary)
+		}
+	}
 	handleErr := HandleClaudeResponseData(c, info, claudeInfo, resp, responseBody)
 	if handleErr != nil {
 		return nil, handleErr
+	}
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureUsage(claudeInfo.Usage)
 	}
 	return claudeInfo.Usage, nil
 }

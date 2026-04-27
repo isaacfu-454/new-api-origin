@@ -7,6 +7,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/relay/audit"
 	"github.com/QuantumNous/new-api/relay/channel/xinference"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
@@ -71,5 +72,14 @@ func RerankHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Respo
 
 	c.Writer.Header().Set("Content-Type", "application/json")
 	c.JSON(http.StatusOK, jinaResp)
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureUsage(&jinaResp.Usage)
+		items := make([]any, 0, len(jinaResp.Results))
+		for _, result := range jinaResp.Results {
+			items = append(items, result)
+		}
+		summary := audit.BuildRerankSummary(items)
+		auditCtx.CaptureResponseSummary(summary)
+	}
 	return &jinaResp.Usage, nil
 }

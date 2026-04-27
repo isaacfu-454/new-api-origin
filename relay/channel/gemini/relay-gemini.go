@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/audit"
 	"github.com/QuantumNous/new-api/relay/channel/openai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -1260,10 +1261,14 @@ func handleFinalStream(c *gin.Context, info *relaycommon.RelayInfo, resp *dto.Ch
 	return nil
 }
 
-func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response, callback func(data string, geminiResponse *dto.GeminiChatResponse) bool) (*dto.Usage, *types.NewAPIError) {
+func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response, callback func(data string, geminiResponse *dto.GeminiChatResponse) bool, observers ...*audit.Observer) (*dto.Usage, *types.NewAPIError) {
 	var usage = &dto.Usage{}
 	var imageCount int
 	responseText := strings.Builder{}
+	var observer *audit.Observer
+	if len(observers) > 0 {
+		observer = observers[0]
+	}
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 		var geminiResponse dto.GeminiChatResponse
@@ -1284,6 +1289,22 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 				}
 				if part.Text != "" {
 					responseText.WriteString(part.Text)
+					if observer != nil && !part.Thought {
+						observer.OnTextDelta(part.Text)
+					}
+				}
+				if observer != nil && part.FunctionCall != nil {
+					observer.OnToolCall(part.FunctionCall.FunctionName, "", audit.ToolPayloadFromValue(part.FunctionCall.Arguments))
+				}
+			}
+			if observer != nil && candidate.FinishReason != nil {
+				switch *candidate.FinishReason {
+				case "STOP":
+					observer.OnFinish(constant.FinishReasonStop)
+				case "MAX_TOKENS":
+					observer.OnFinish(constant.FinishReasonLength)
+				case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "OTHER":
+					observer.OnFinish(constant.FinishReasonContentFilter)
 				}
 			}
 		}
@@ -1297,7 +1318,7 @@ func geminiStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 		if !callback(data, &geminiResponse) {
 			sr.Stop(fmt.Errorf("gemini callback stopped"))
 		}
-	})
+	}, observer)
 
 	if imageCount != 0 {
 		if usage.CompletionTokens == 0 {
@@ -1322,6 +1343,7 @@ func GeminiChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *
 	finishReason := constant.FinishReasonStop
 	toolCallIndexByChoice := make(map[int]map[string]int)
 	nextToolCallIndexByChoice := make(map[int]int)
+	observer := audit.NewObserver()
 
 	usage, err := geminiStreamHandler(c, info, resp, func(data string, geminiResponse *dto.GeminiChatResponse) bool {
 		response, isStop := streamResponseGeminiChat2OpenAI(geminiResponse)
@@ -1389,10 +1411,11 @@ func GeminiChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *
 			logger.LogError(c, err.Error())
 		}
 		if isStop {
+			observer.OnFinish(finishReason)
 			_ = handleStream(c, info, helper.GenerateStopResponse(id, createAt, info.UpstreamModelName, finishReason))
 		}
 		return true
-	})
+	}, observer)
 
 	if err != nil {
 		return usage, err
@@ -1402,6 +1425,10 @@ func GeminiChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *
 	handleErr := handleFinalStream(c, info, response)
 	if handleErr != nil {
 		common.SysLog("send final response failed: " + handleErr.Error())
+	}
+	observer.OnUsage(*usage)
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureStreamSummary(observer.Snapshot())
 	}
 	return usage, nil
 }
@@ -1460,6 +1487,11 @@ func GeminiChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.R
 	usage := buildUsageFromGeminiMetadata(geminiResponse.UsageMetadata, info.GetEstimatePromptTokens())
 
 	fullTextResponse.Usage = usage
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureUsage(&usage)
+		summary := audit.BuildOpenAITextResponseSummary(fullTextResponse)
+		auditCtx.CaptureResponseSummary(summary)
+	}
 
 	switch info.RelayFormat {
 	case types.RelayFormatOpenAI:

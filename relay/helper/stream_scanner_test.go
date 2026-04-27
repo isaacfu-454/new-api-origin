@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/relay/audit"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
@@ -626,7 +627,24 @@ func TestStreamScannerHandler_StreamStatus_PreInitialized(t *testing.T) {
 	StreamScannerHandler(c, resp, info, func(data string, sr *StreamResult) {})
 
 	assert.Equal(t, relaycommon.StreamEndReasonDone, info.StreamStatus.EndReason)
-	assert.Equal(t, 1, info.StreamStatus.TotalErrorCount())
+	assert.Equal(t, 0, info.StreamStatus.TotalErrorCount())
+}
+
+func TestStreamScannerHandler_ObserverCapturesFinalStatus(t *testing.T) {
+	t.Parallel()
+
+	body := buildSSEBody(3)
+	c, resp, info := setupStreamTest(t, strings.NewReader(body))
+	observer := audit.NewObserver()
+
+	StreamScannerHandler(c, resp, info, func(data string, sr *StreamResult) {
+		observer.OnTextDelta(data)
+	}, observer)
+
+	summary := observer.Snapshot()
+	assert.Contains(t, summary.Text, "\"id\":0")
+	assert.Equal(t, "done", summary.StreamEndReason)
+	assert.False(t, summary.HasErrors)
 }
 
 func TestStreamScannerHandler_PingInterleavesWithSlowUpstream(t *testing.T) {

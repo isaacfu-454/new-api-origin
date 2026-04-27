@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/audit"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
@@ -53,6 +54,14 @@ func OaiResponsesHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http
 			usage.PromptTokensDetails.CachedTokens = responsesResponse.Usage.InputTokensDetails.CachedTokens
 		}
 	}
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureUsage(&usage)
+		chatResp, _, convErr := service.ResponsesResponseToChatCompletionsResponse(&responsesResponse, helper.GetResponseID(c))
+		if convErr == nil {
+			summary := audit.BuildOpenAITextResponseSummary(chatResp)
+			auditCtx.CaptureResponseSummary(summary)
+		}
+	}
 	if info == nil || info.ResponsesUsageInfo == nil || info.ResponsesUsageInfo.BuiltInTools == nil {
 		return &usage, nil
 	}
@@ -78,6 +87,8 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 
 	var usage = &dto.Usage{}
 	var responseTextBuilder strings.Builder
+	observer := audit.NewObserver()
+	sawToolCall := false
 
 	helper.StreamScannerHandler(c, resp, info, func(data string, sr *helper.StreamResult) {
 
@@ -112,9 +123,15 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 					c.Set("image_generation_call_size", streamResponse.Response.GetSize())
 				}
 			}
+			finishReason := "stop"
+			if sawToolCall && responseTextBuilder.Len() == 0 {
+				finishReason = "tool_calls"
+			}
+			observer.OnFinish(finishReason)
 		case "response.output_text.delta":
 			// 处理输出文本
 			responseTextBuilder.WriteString(streamResponse.Delta)
+			observer.OnTextDelta(streamResponse.Delta)
 		case dto.ResponsesOutputTypeItemDone:
 			// 函数调用处理
 			if streamResponse.Item != nil {
@@ -125,10 +142,17 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 							webSearchTool.CallCount++
 						}
 					}
+				case "function_call":
+					sawToolCall = true
+					callID := strings.TrimSpace(streamResponse.Item.CallId)
+					if callID == "" {
+						callID = strings.TrimSpace(streamResponse.Item.ID)
+					}
+					observer.OnToolCall(streamResponse.Item.Name, callID, audit.ToolPayloadFromJSONString(streamResponse.Item.Arguments))
 				}
 			}
 		}
-	})
+	}, observer)
 
 	if usage.CompletionTokens == 0 {
 		// 计算输出文本的 token 数量
@@ -145,6 +169,10 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 	}
 
 	usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
+	observer.OnUsage(*usage)
+	if auditCtx := audit.FromGin(c); auditCtx != nil {
+		auditCtx.CaptureStreamSummary(observer.Snapshot())
+	}
 
 	return usage, nil
 }

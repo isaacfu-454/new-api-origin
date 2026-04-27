@@ -16,6 +16,7 @@ import (
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay"
+	"github.com/QuantumNous/new-api/relay/audit"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -75,11 +76,30 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		ws          *websocket.Conn
 	)
 
+	auditCtx := audit.NewContext(audit.ConfigFromEnv(), audit.DefaultWriter())
+	auditCtx.SetRequestID(requestId)
+	c.Set(audit.GinContextKey, auditCtx)
+	defer func() {
+		if auditCtx == nil {
+			return
+		}
+		if newAPIError != nil {
+			auditCtx.MarkError(newAPIError)
+		} else {
+			auditCtx.MarkStatus("ok")
+		}
+		auditCtx.CaptureResponseStatus(c.Writer.Status())
+		if err := auditCtx.Finalize(); err != nil {
+			logger.LogError(c, fmt.Sprintf("audit finalize failed: %v", err))
+		}
+	}()
+
 	if relayFormat == types.RelayFormatOpenAIRealtime {
 		var err error
 		ws, err = upgrader.Upgrade(c.Writer, c.Request, nil)
 		if err != nil {
-			helper.WssError(c, ws, types.NewError(err, types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry()).ToOpenAIError())
+			newAPIError = types.NewError(err, types.ErrorCodeGetChannelFailed, types.ErrOptionWithSkipRetry())
+			helper.WssError(c, ws, newAPIError.ToOpenAIError())
 			return
 		}
 		defer ws.Close()
@@ -115,12 +135,14 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		}
 		return
 	}
+	_ = auditCtx.CaptureClientRequest(c, request)
 
 	relayInfo, err := relaycommon.GenRelayInfo(c, relayFormat, request, ws)
 	if err != nil {
 		newAPIError = types.NewError(err, types.ErrorCodeGenRelayInfoFailed)
 		return
 	}
+	auditCtx.CaptureRelayInfo(relayInfo)
 
 	needSensitiveCheck := setting.ShouldCheckPromptSensitive()
 	needCountToken := constant.CountToken

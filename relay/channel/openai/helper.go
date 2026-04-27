@@ -2,11 +2,13 @@ package openai
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/audit"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
@@ -17,6 +19,59 @@ import (
 
 	"github.com/gin-gonic/gin"
 )
+
+type StreamAuditState struct {
+	toolCallIDsByChoice map[int]map[int]string
+}
+
+func NewStreamAuditState() *StreamAuditState {
+	return &StreamAuditState{
+		toolCallIDsByChoice: make(map[int]map[int]string),
+	}
+}
+
+func ObserveChatCompletionsStreamResponse(observer *audit.Observer, streamResponse *dto.ChatCompletionsStreamResponse, state *StreamAuditState) {
+	if observer == nil || streamResponse == nil {
+		return
+	}
+	if streamResponse.Usage != nil {
+		observer.OnUsage(*streamResponse.Usage)
+	}
+	for _, choice := range streamResponse.Choices {
+		if text := choice.Delta.GetContentString(); text != "" {
+			observer.OnTextDelta(text)
+		}
+		if choice.FinishReason != nil && *choice.FinishReason != "" {
+			observer.OnFinish(*choice.FinishReason)
+		}
+		if len(choice.Delta.ToolCalls) == 0 {
+			continue
+		}
+		if state == nil {
+			state = NewStreamAuditState()
+		}
+		toolCallIDs, ok := state.toolCallIDsByChoice[choice.Index]
+		if !ok {
+			toolCallIDs = make(map[int]string)
+			state.toolCallIDsByChoice[choice.Index] = toolCallIDs
+		}
+		for toolIdx, toolCall := range choice.Delta.ToolCalls {
+			slot := toolIdx
+			if toolCall.Index != nil {
+				slot = *toolCall.Index
+			}
+			callID := strings.TrimSpace(toolCall.ID)
+			if callID == "" {
+				callID = toolCallIDs[slot]
+			}
+			if callID == "" {
+				callID = fmt.Sprintf("choice_%d_tool_%d", choice.Index, slot)
+			}
+			toolCallIDs[slot] = callID
+			observer.OnToolCall(toolCall.Function.Name, callID, audit.ToolPayloadFromJSONString(toolCall.Function.Arguments))
+		}
+	}
+}
 
 // 辅助函数
 func HandleStreamFormat(c *gin.Context, info *relaycommon.RelayInfo, data string, forceFormat bool, thinkToContent bool) error {
