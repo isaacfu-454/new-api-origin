@@ -39,7 +39,30 @@ web/             — Frontend themes container
   web/default/src/i18n/ — Frontend internationalization (i18next, zh/en/fr/ru/ja/vi)
 ```
 
-## Internationalization (i18n)
+## Git Workflow
+
+This project is a fork of **upstream** (QuantumNous/new-api). The branching strategy keeps local customizations isolated from the upstream mirror.
+
+- **`main`** — Pure upstream mirror, synced from `upstream/main`. NEVER commit directly to `main`. Local development does NOT merge into `main`.
+- **`feature/*`** (e.g., `feature/v0.12.15-dev`) — Local customizations, maintained as independent branches.
+- **`merge/upstream-v*`** (e.g., `merge/upstream-v1.0.0-rc.5`) — Integration branches. Created when upstream releases a new version tag.
+
+### Workflow
+
+1. **Upstream sync**: `main` is fast-forwarded to match the target upstream release tag.
+2. **Integration**: A `merge/upstream-v*` branch is created from `main`. The relevant local `feature/*` branch is merged into it, resolving any conflicts.
+3. **Commit**: The resolved merge is committed back to `main` (so `main` advances to the integrated state while remaining in sync with the upstream release).
+4. **Future feature work**: New `feature/*` branches are based off the latest `merge/upstream-v*` (not `main`), since that is where upstream + local customizations converge.
+
+```
+upstream/main
+    │
+    └── main (mirror, no local commits)
+          │
+          └── merge/upstream-vX  ── integrate upstream + feature/*
+                │
+                └── feature/next  (new dev based on merged result)
+```
 
 ### Backend (`i18n/`)
 - Library: `nicksnyder/go-i18n/v2`
