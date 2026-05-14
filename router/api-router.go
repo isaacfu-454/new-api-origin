@@ -386,5 +386,56 @@ func SetApiRouter(router *gin.Engine) {
 			deploymentsRoute.POST("/:id/extend", controller.ExtendDeployment)
 			deploymentsRoute.DELETE("/:id", controller.DeleteDeployment)
 		}
+
+		// Device management (admin)
+		deviceRoute := apiRouter.Group("/admin/devices")
+		deviceRoute.Use(middleware.AdminAuth())
+		{
+			deviceRoute.GET("/", controller.GetAllDevices)
+			deviceRoute.GET("/search", controller.SearchDevices)
+			deviceRoute.GET("/:id", controller.GetDevice)
+			deviceRoute.POST("/", controller.AddDevice)
+			deviceRoute.PUT("/:id", controller.UpdateDevice)
+			deviceRoute.DELETE("/:id", controller.DeleteDevice)
+		}
+
+		// Device activation bindings (admin)
+		deviceActivationRoute := apiRouter.Group("/admin/device-activations")
+		deviceActivationRoute.Use(middleware.AdminAuth())
+		{
+			deviceActivationRoute.GET("/:id", controller.GetDeviceActivations)
+			deviceActivationRoute.POST("/:id", controller.AddDeviceActivationBinding)
+			deviceActivationRoute.DELETE("/:id/:activationId", controller.DeleteDeviceActivation)
+		}
+
+		// Device public endpoints (activation)
+		devicePublicRoute := apiRouter.Group("/device")
+		devicePublicRoute.Use(middleware.CORS(), middleware.CriticalRateLimit())
+		{
+			devicePublicRoute.GET("/getstatus", controller.GetDeviceStatus)
+			devicePublicRoute.POST("/setinfo", controller.SetDeviceInfo)
+			devicePublicRoute.POST("/active", controller.ActivateDevice)
+		}
+
+		// Client management (admin)
+		clientRoute := apiRouter.Group("/admin/clients")
+		clientRoute.Use(middleware.AdminAuth())
+		{
+			clientRoute.GET("/", controller.GetAllClients)
+			clientRoute.GET("/search", controller.SearchClients)
+			clientRoute.GET("/:id", controller.GetClient)
+			clientRoute.POST("/", controller.AddClient)
+			clientRoute.PUT("/:id", controller.UpdateClient)
+			clientRoute.DELETE("/:id", controller.DeleteClient)
+		}
+
+		// Client activation bindings (admin)
+		clientActivationRoute := apiRouter.Group("/admin/client-activations")
+		clientActivationRoute.Use(middleware.AdminAuth())
+		{
+			clientActivationRoute.GET("/:id", controller.GetClientActivations)
+			clientActivationRoute.POST("/:id", controller.AddClientActivationBinding)
+			clientActivationRoute.DELETE("/:id/:activationId", controller.DeleteClientActivation)
+		}
 	}
 }

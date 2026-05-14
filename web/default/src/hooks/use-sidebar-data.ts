@@ -33,6 +33,8 @@ import {
   CreditCard,
   ListTodo,
   Settings,
+  Monitor,
+  Building2,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { WORKSPACE_IDS } from '@/components/layout/lib/workspace-registry'
@@ -134,6 +136,16 @@ export function useSidebarData(): SidebarData {
             title: t('Users'),
             url: '/users',
             icon: Users,
+          },
+          {
+            title: t('Devices'),
+            url: '/devices',
+            icon: Monitor,
+          },
+          {
+            title: t('Clients'),
+            url: '/clients',
+            icon: Building2,
           },
           {
             title: t('Redemption Codes'),

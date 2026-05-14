@@ -39,6 +39,7 @@ import {
   renderQuota,
   getModelCategories,
   showError,
+  showSuccess,
 } from '../../../helpers';
 import {
   IconTreeTriangleDown,
@@ -518,6 +519,36 @@ export const getTokensColumns = ({
           copyTokenConnectionString,
           t,
         ),
+    },
+    {
+      title: t('激活码'),
+      dataIndex: 'activation_code',
+      key: 'activation_code',
+      render: (text, record) => {
+        if (!text) return '-';
+        const handleCopy = async (e) => {
+          e.stopPropagation();
+          try {
+            await navigator.clipboard.writeText(text);
+            showSuccess(t('已复制到剪贴板'));
+          } catch {
+            // clipboard API not available
+          }
+        };
+        return (
+          <div className='flex items-center gap-1'>
+            <Tag color='white' shape='circle' className='!text-xs'>{text}</Tag>
+            <Button
+              theme='borderless'
+              size='small'
+              type='tertiary'
+              icon={<IconCopy />}
+              aria-label='copy activation code'
+              onClick={handleCopy}
+            />
+          </div>
+        );
+      },
     },
     {
       title: t('可用模型'),

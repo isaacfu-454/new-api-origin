@@ -81,11 +81,11 @@ func BuildOpenAITextResponseSummary(resp *dto.OpenAITextResponse) ResponseSummar
 	var textBuilder strings.Builder
 	for _, choice := range resp.Choices {
 		content := strings.TrimSpace(choice.Message.StringContent())
-		if content == "" && choice.Message.ReasoningContent != "" {
-			content = strings.TrimSpace(choice.Message.ReasoningContent)
+		if content == "" && choice.Message.ReasoningContent != nil {
+			content = strings.TrimSpace(*choice.Message.ReasoningContent)
 		}
-		if content == "" && choice.Message.Reasoning != "" {
-			content = strings.TrimSpace(choice.Message.Reasoning)
+		if content == "" && choice.Message.Reasoning != nil {
+			content = strings.TrimSpace(*choice.Message.Reasoning)
 		}
 		if content != "" {
 			if textBuilder.Len() > 0 {

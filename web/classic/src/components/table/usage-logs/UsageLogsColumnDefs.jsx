@@ -34,6 +34,7 @@ import {
   renderModelTag,
   renderModelPriceSimple,
   renderTieredModelPriceSimple,
+  showSuccess,
 } from '../../../helpers';
 import { IconHelpCircle } from '@douyinfe/semi-icons';
 import { CircleAlert, Route, Sparkles } from 'lucide-react';
@@ -64,6 +65,26 @@ function formatRatio(ratio) {
     return ratio.toFixed(4);
   }
   return String(ratio);
+}
+
+function renderSourceId(text, t) {
+  if (!text) return '-';
+  const truncated = text.length > 16 ? text.slice(0, 16) + '...' : text;
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showSuccess(t('已复制到剪贴板'));
+    } catch {
+      // clipboard API not available
+    }
+  };
+  return (
+    <Tooltip content={text} position='top'>
+      <span className='cursor-pointer hover:text-blue-500' onClick={handleCopy}>
+        {truncated}
+      </span>
+    </Tooltip>
+  );
 }
 
 function buildChannelAffinityTooltip(affinity, t) {
@@ -633,6 +654,12 @@ export const getLogsColumns = ({
           <></>
         );
       },
+    },
+    {
+      key: COLUMN_KEYS.SOURCE_ID,
+      title: t('设备ID/软件ID'),
+      dataIndex: 'source_id',
+      render: (text, record) => renderSourceId(text, t),
     },
     {
       key: COLUMN_KEYS.GROUP,

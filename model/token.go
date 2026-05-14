@@ -15,6 +15,7 @@ type Token struct {
 	Id                 int            `json:"id"`
 	UserId             int            `json:"user_id" gorm:"index"`
 	Key                string         `json:"key" gorm:"type:varchar(128);uniqueIndex"`
+	ActivationCode     string         `json:"activation_code" gorm:"type:varchar(64);index"`
 	Status             int            `json:"status" gorm:"default:1"`
 	Name               string         `json:"name" gorm:"index" `
 	CreatedTime        int64          `json:"created_time" gorm:"bigint"`
@@ -33,6 +34,7 @@ type Token struct {
 
 func (token *Token) Clean() {
 	token.Key = ""
+	token.ActivationCode = ""
 }
 
 func MaskTokenKey(key string) string {
@@ -124,7 +126,7 @@ func sanitizeLikePattern(input string) (string, error) {
 
 const searchHardLimit = 100
 
-func SearchUserTokens(userId int, keyword string, token string, offset int, limit int) (tokens []*Token, total int64, err error) {
+func SearchUserTokens(userId int, keyword string, token string, activationCode string, offset int, limit int) (tokens []*Token, total int64, err error) {
 	// model 层强制截断
 	if limit <= 0 || limit > searchHardLimit {
 		limit = searchHardLimit
@@ -139,7 +141,7 @@ func SearchUserTokens(userId int, keyword string, token string, offset int, limi
 
 	// 超量用户（令牌数超过上限）只允许精确搜索，禁止模糊搜索
 	maxTokens := operation_setting.GetMaxUserTokens()
-	hasFuzzy := strings.Contains(keyword, "%") || strings.Contains(token, "%")
+	hasFuzzy := strings.Contains(keyword, "%") || strings.Contains(token, "%") || strings.Contains(activationCode, "%")
 	if hasFuzzy {
 		count, err := CountUserTokens(userId)
 		if err != nil {
@@ -167,6 +169,13 @@ func SearchUserTokens(userId int, keyword string, token string, offset int, limi
 			return nil, 0, err
 		}
 		baseQuery = baseQuery.Where(commonKeyCol+" LIKE ? ESCAPE '!'", tokenPattern)
+	}
+	if activationCode != "" {
+		activationCodePattern, err := sanitizeLikePattern(activationCode)
+		if err != nil {
+			return nil, 0, err
+		}
+		baseQuery = baseQuery.Where("activation_code LIKE ? ESCAPE '!'", activationCodePattern)
 	}
 
 	// 先查匹配总数（用于分页，受 maxTokens 上限保护，避免全表 COUNT）
@@ -273,6 +282,11 @@ func GetTokenByKey(key string, fromDB bool) (token *Token, err error) {
 	}
 	fromDB = true
 	err = DB.Where(commonKeyCol+" = ?", key).First(&token).Error
+	return token, err
+}
+
+func GetTokenByActivationCode(activationCode string) (token *Token, err error) {
+	err = DB.Where("activation_code = ?", activationCode).First(&token).Error
 	return token, err
 }
 

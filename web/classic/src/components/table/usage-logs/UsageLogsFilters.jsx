@@ -94,6 +94,15 @@ const LogsFilters = ({
           />
 
           <Form.Input
+            field='source_id'
+            prefix={<IconSearch />}
+            placeholder={t('设备ID/软件ID')}
+            showClear
+            pure
+            size='small'
+          />
+
+          <Form.Input
             field='request_id'
             prefix={<IconSearch />}
             placeholder={t('Request ID')}

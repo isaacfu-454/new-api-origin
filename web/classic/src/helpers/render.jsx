@@ -80,6 +80,8 @@ import {
   Package,
   Server,
   CalendarClock,
+  Monitor,
+  Building2,
 } from 'lucide-react';
 import {
   SiAtlassian,
@@ -150,6 +152,10 @@ export function getLucideIcon(key, selected = false) {
       return <Server {...commonProps} color={iconColor} />;
     case 'subscription':
       return <CalendarClock {...commonProps} color={iconColor} />;
+    case 'device':
+      return <Monitor {...commonProps} color={iconColor} />;
+    case 'client':
+      return <Building2 {...commonProps} color={iconColor} />;
     case 'setting':
       return <Settings {...commonProps} color={iconColor} />;
     default:

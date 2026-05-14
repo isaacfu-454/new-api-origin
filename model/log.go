@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -35,6 +36,7 @@ type Log struct {
 	TokenId          int    `json:"token_id" gorm:"default:0;index"`
 	Group            string `json:"group" gorm:"index"`
 	Ip               string `json:"ip" gorm:"index;default:''"`
+	SourceId         string `json:"source_id" gorm:"type:varchar(128);index;default:''"`
 	RequestId        string `json:"request_id,omitempty" gorm:"type:varchar(64);index:idx_logs_request_id;default:''"`
 	Other            string `json:"other"`
 }
@@ -49,6 +51,97 @@ const (
 	LogTypeError   = 5
 	LogTypeRefund  = 6
 )
+
+const logSourceCachePrefix = "log_source:"
+const logSourceEmptyCacheValue = "__EMPTY__"
+
+func getLogSourceCacheKey(tokenId int) string {
+	return fmt.Sprintf("%s%d", logSourceCachePrefix, tokenId)
+}
+
+func cacheGetLogSourceID(tokenId int) (string, error) {
+	if !common.RedisEnabled || tokenId <= 0 {
+		return "", errors.New("redis disabled or invalid token id")
+	}
+	cacheValue, err := common.RedisGet(getLogSourceCacheKey(tokenId))
+	if err != nil {
+		return "", err
+	}
+	if cacheValue == logSourceEmptyCacheValue {
+		return "", nil
+	}
+	return cacheValue, nil
+}
+
+func cacheLogSourceID(tokenId int, sourceId string) {
+	if !common.RedisEnabled || tokenId <= 0 {
+		return
+	}
+	cacheValue := sourceId
+	if cacheValue == "" {
+		cacheValue = logSourceEmptyCacheValue
+	}
+	_ = common.RedisSet(getLogSourceCacheKey(tokenId), cacheValue, time.Hour*24)
+}
+
+func resolveLogSourceIDFromDB(tokenId int) (string, error) {
+	token, err := GetTokenById(tokenId)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	if token == nil {
+		return "", nil
+	}
+	activationCode := strings.TrimSpace(token.ActivationCode)
+	if activationCode == "" {
+		return "", nil
+	}
+	deviceIds, err := GetDeviceIdsByActivationCode(activationCode)
+	if err != nil {
+		return "", err
+	}
+	if len(deviceIds) > 0 {
+		return strings.TrimSpace(deviceIds[0]), nil
+	}
+	softwareIds, err := GetSoftwareIdsByActivationCode(activationCode)
+	if err != nil {
+		return "", err
+	}
+	if len(softwareIds) > 0 {
+		return strings.TrimSpace(softwareIds[0]), nil
+	}
+	return "", nil
+}
+
+func resolveLogSourceID(tokenId int) string {
+	var (
+		sourceId string
+		fromDB   bool
+	)
+	defer func() {
+		if shouldUpdateRedis(fromDB, nil) {
+			gopool.Go(func() {
+				cacheLogSourceID(tokenId, sourceId)
+			})
+		}
+	}()
+	if tokenId <= 0 {
+		return ""
+	}
+	sourceId, err := cacheGetLogSourceID(tokenId)
+	if err == nil {
+		return sourceId
+	}
+	fromDB = true
+	sourceId, err = resolveLogSourceIDFromDB(tokenId)
+	if err != nil {
+		return ""
+	}
+	return sourceId
+}
 
 func formatUserLogs(logs []*Log, startIdx int) {
 	for i := range logs {
@@ -178,6 +271,7 @@ func RecordErrorLog(c *gin.Context, userId int, channelId int, modelName string,
 			return ""
 		}(),
 		RequestId: requestId,
+		SourceId:  resolveLogSourceID(tokenId),
 		Other:     otherStr,
 	}
 	err := LOG_DB.Create(log).Error
@@ -239,6 +333,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 			return ""
 		}(),
 		RequestId: requestId,
+		SourceId:  resolveLogSourceID(params.TokenId),
 		Other:     otherStr,
 	}
 	err := LOG_DB.Create(log).Error
@@ -287,6 +382,7 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 		ChannelId: params.ChannelId,
 		TokenId:   params.TokenId,
 		Group:     params.Group,
+		SourceId:  resolveLogSourceID(params.TokenId),
 		Other:     common.MapToJsonStr(params.Other),
 	}
 	err := LOG_DB.Create(log).Error
@@ -295,7 +391,7 @@ func RecordTaskBillingLog(params RecordTaskBillingLogParams) {
 	}
 }
 
-func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string) (logs []*Log, total int64, err error) {
+func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, startIdx int, num int, channel int, group string, requestId string, sourceId string) (logs []*Log, total int64, err error) {
 	var tx *gorm.DB
 	if logType == LogTypeUnknown {
 		tx = LOG_DB
@@ -326,6 +422,9 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 	}
 	if group != "" {
 		tx = tx.Where("logs."+logGroupCol+" = ?", group)
+	}
+	if sourceId != "" {
+		tx = tx.Where("logs.source_id = ?", sourceId)
 	}
 	err = tx.Model(&Log{}).Count(&total).Error
 	if err != nil {
@@ -381,7 +480,7 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 
 const logSearchCountLimit = 10000
 
-func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string) (logs []*Log, total int64, err error) {
+func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int64, modelName string, tokenName string, startIdx int, num int, group string, requestId string, sourceId string) (logs []*Log, total int64, err error) {
 	var tx *gorm.DB
 	if logType == LogTypeUnknown {
 		tx = LOG_DB.Where("logs.user_id = ?", userId)
@@ -411,6 +510,9 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 	if group != "" {
 		tx = tx.Where("logs."+logGroupCol+" = ?", group)
 	}
+	if sourceId != "" {
+		tx = tx.Where("logs.source_id = ?", sourceId)
+	}
 	err = tx.Model(&Log{}).Limit(logSearchCountLimit).Count(&total).Error
 	if err != nil {
 		common.SysError("failed to count user logs: " + err.Error())
@@ -432,7 +534,7 @@ type Stat struct {
 	Tpm   int `json:"tpm"`
 }
 
-func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string) (stat Stat, err error) {
+func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelName string, username string, tokenName string, channel int, group string, sourceId string) (stat Stat, err error) {
 	tx := LOG_DB.Table("logs").Select("sum(quota) quota")
 
 	// 为rpm和tpm创建单独的查询
@@ -467,6 +569,10 @@ func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelNa
 	if group != "" {
 		tx = tx.Where(logGroupCol+" = ?", group)
 		rpmTpmQuery = rpmTpmQuery.Where(logGroupCol+" = ?", group)
+	}
+	if sourceId != "" {
+		tx = tx.Where("source_id = ?", sourceId)
+		rpmTpmQuery = rpmTpmQuery.Where("source_id = ?", sourceId)
 	}
 
 	tx = tx.Where("type = ?", LogTypeConsume)

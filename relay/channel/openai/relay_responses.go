@@ -148,7 +148,7 @@ func OaiResponsesStreamHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 					if callID == "" {
 						callID = strings.TrimSpace(streamResponse.Item.ID)
 					}
-					observer.OnToolCall(streamResponse.Item.Name, callID, audit.ToolPayloadFromJSONString(streamResponse.Item.Arguments))
+					observer.OnToolCall(streamResponse.Item.Name, callID, audit.ToolPayloadFromJSONString(string(streamResponse.Item.Arguments)))
 				}
 			}
 		}

@@ -49,6 +49,8 @@ const routerMap = {
   deployment: '/console/deployment',
   playground: '/console/playground',
   personal: '/console/personal',
+  device: '/console/device',
+  client: '/console/client',
 };
 
 const SiderBar = ({ onNavigate = () => {} }) => {
@@ -181,6 +183,18 @@ const SiderBar = ({ onNavigate = () => {} }) => {
         text: t('用户管理'),
         itemKey: 'user',
         to: '/user',
+        className: isAdmin() ? '' : 'tableHiddle',
+      },
+      {
+        text: t('设备管理'),
+        itemKey: 'device',
+        to: '/device',
+        className: isAdmin() ? '' : 'tableHiddle',
+      },
+      {
+        text: t('客户端管理'),
+        itemKey: 'client',
+        to: '/client',
         className: isAdmin() ? '' : 'tableHiddle',
       },
       {
