@@ -95,6 +95,31 @@ func GetLogByKey(c *gin.Context) {
 	})
 }
 
+func GetLogByTokenSelf(c *gin.Context) {
+	pageInfo := common.GetPageQuery(c)
+	tokenId := c.GetInt("token_id")
+	if tokenId == 0 {
+		common.ApiErrorMsg(c, "无效的令牌")
+		return
+	}
+	logType, _ := strconv.Atoi(c.Query("type"))
+	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
+	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
+	tokenName := c.Query("token_name")
+	modelName := c.Query("model_name")
+	group := c.Query("group")
+	requestId := c.Query("request_id")
+	sourceId := c.Query("source_id")
+	logs, total, err := model.GetLogsByTokenId(tokenId, logType, startTimestamp, endTimestamp, modelName, tokenName, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), group, requestId, sourceId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	pageInfo.SetTotal(int(total))
+	pageInfo.SetItems(logs)
+	common.ApiSuccess(c, pageInfo)
+}
+
 func GetLogsStat(c *gin.Context) {
 	logType, _ := strconv.Atoi(c.Query("type"))
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
