@@ -39,6 +39,81 @@ web/             — Frontend themes container
   web/default/src/i18n/ — Frontend internationalization (i18next, zh/en/fr/ru/ja/vi)
 ```
 
+## Git Workflow
+
+This project is a fork of **upstream** (QuantumNous/new-api). The branching strategy keeps local customizations isolated from the upstream mirror.
+
+### Remote Repositories
+
+| Name | URL | Role |
+|------|-----|------|
+| `origin` | `git@github.com:isaacfu-454/new-api-origin.git` | Local fork — all local development is pushed here |
+| `upstream` | `git@github.com:QuantumNous/new-api.git` | Upstream source — NEVER push local commits here |
+
+### Branches
+
+- **`main`** — Pure upstream mirror. Tracks `upstream/main` exactly. **NEVER commit directly to `main`.** The only way `main` advances is through `merge/upstream-v*` integration commits.
+- **`feature/*`** (e.g., `feature/v0.12.15-dev`, `feature/v1.0.0-rc.5-dev`) — Local customizations. Each upstream version gets its own feature branch. All day-to-day development happens here.
+- **`merge/upstream-v*`** (e.g., `merge/upstream-v1.0.0-rc.5`) — Integration branches. Created once per upstream release to resolve conflicts between upstream + local feature work.
+
+### Full Workflow (Step by Step)
+
+#### Upstream Release Cycle
+
+```
+upstream/main  ──── tagged v1.0.0-rc.5
+    │
+    └── main  (fast-forward to upstream tag, no local commits)
+          │
+          └── merge/upstream-v1.0.0-rc.5  ── merge feature/v0.12.15-dev, resolve conflicts, commit
+                │                                (main then fast-forwards to this merged result)
+                │
+                └── feature/v1.0.0-rc.5-dev  (new dev branch based on merged result)
+```
+
+1. **Sync upstream**: Fetch upstream, fast-forward `main` to match the target upstream release tag.
+   ```bash
+   git fetch upstream
+   git checkout main
+   git merge --ff-only upstream/main   # or: git merge --ff-only <release-tag>
+   ```
+
+2. **Create integration branch**: From `main`, create `merge/upstream-v*`.
+   ```bash
+   git checkout main
+   git checkout -b merge/upstream-v1.0.0-rc.5
+   ```
+
+3. **Merge local features**: Merge the current `feature/*` branch into the integration branch, resolving any conflicts.
+   ```bash
+   git merge feature/v0.12.15-dev
+   # resolve conflicts, then commit
+   ```
+
+4. **Advance main**: Fast-forward `main` to the integration result.
+   ```bash
+   git checkout main
+   git merge --ff-only merge/upstream-v1.0.0-rc.5
+   ```
+
+5. **Start new feature branch**: Base new `feature/*` off the integration branch (NOT `main`).
+   ```bash
+   git checkout merge/upstream-v1.0.0-rc.5
+   git checkout -b feature/v1.0.0-rc.5-dev
+   ```
+
+6. **Push to origin**: Push the new feature branch to the fork.
+   ```bash
+   git push -u origin feature/v1.0.0-rc.5-dev
+   ```
+
+#### Daily Development
+
+- All work is committed on the current `feature/*` branch.
+- Push regularly to `origin` (the fork).
+- Never push to `upstream`. Never commit to `main`.
+- `merge/upstream-v*` and `main` are only touched during upstream integration cycles.
+
 ## Internationalization (i18n)
 
 ### Backend (`i18n/`)
