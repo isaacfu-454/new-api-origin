@@ -20,7 +20,7 @@ For commercial licensing, please contact support@quantumnous.com
 import React, { useState } from 'react';
 import { Button, Space, Tag, Tooltip } from '@douyinfe/semi-ui';
 import { IconCopy, IconChevronDown, IconChevronUp } from '@douyinfe/semi-icons';
-import { timestamp2string, showSuccess } from '../../../helpers';
+import { timestamp2string, showSuccess, copy } from '../../../helpers';
 
 const renderTimestamp = (text) => (text ? timestamp2string(text) : '-');
 
@@ -28,11 +28,9 @@ const renderIdCell = (t) => (text) => {
   if (!text) return '-';
   const masked = text.length > 12 ? text.slice(0, 6) + '****' + text.slice(-6) : text;
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const okay = await copy(text);
+    if (okay) {
       showSuccess(t('已复制到剪贴板'));
-    } catch {
-      // clipboard API not available
     }
   };
   return (
@@ -50,11 +48,9 @@ const renderActivationCodes = (t) => {
     if (!codes || codes.length === 0) return <span>-</span>;
 
     const handleCopy = async (text) => {
-      try {
-        await navigator.clipboard.writeText(text);
+      const okay = await copy(text);
+      if (okay) {
         showSuccess(t('已复制到剪贴板'));
-      } catch {
-        // clipboard API not available
       }
     };
 

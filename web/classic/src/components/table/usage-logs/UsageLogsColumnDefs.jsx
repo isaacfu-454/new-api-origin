@@ -35,6 +35,7 @@ import {
   renderModelPriceSimple,
   renderTieredModelPriceSimple,
   showSuccess,
+  copy,
 } from '../../../helpers';
 import { IconHelpCircle } from '@douyinfe/semi-icons';
 import { CircleAlert, Route, Sparkles } from 'lucide-react';
@@ -71,11 +72,9 @@ function renderSourceId(text, t) {
   if (!text) return '-';
   const truncated = text.length > 16 ? text.slice(0, 16) + '...' : text;
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const okay = await copy(text);
+    if (okay) {
       showSuccess(t('已复制到剪贴板'));
-    } catch {
-      // clipboard API not available
     }
   };
   return (

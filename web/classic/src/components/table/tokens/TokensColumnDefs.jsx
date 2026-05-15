@@ -40,6 +40,7 @@ import {
   getModelCategories,
   showError,
   showSuccess,
+  copy,
 } from '../../../helpers';
 import {
   IconTreeTriangleDown,
@@ -528,11 +529,9 @@ export const getTokensColumns = ({
         if (!text) return '-';
         const handleCopy = async (e) => {
           e.stopPropagation();
-          try {
-            await navigator.clipboard.writeText(text);
+          const okay = await copy(text);
+          if (okay) {
             showSuccess(t('已复制到剪贴板'));
-          } catch {
-            // clipboard API not available
           }
         };
         return (
