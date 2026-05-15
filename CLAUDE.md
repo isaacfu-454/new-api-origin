@@ -49,6 +49,7 @@ This project is a fork of **upstream** (QuantumNous/new-api). The branching stra
 |------|-----|------|
 | `origin` | `git@github.com:isaacfu-454/new-api-origin.git` | Local fork — all local development is pushed here |
 | `upstream` | `git@github.com:QuantumNous/new-api.git` | Upstream source — NEVER push local commits here |
+| `cnb` | `https://cnb.cool/hbgk.sz/hb-newapi` | Historical custom dev repo — pushes to feature branches |
 
 ### Branches
 
