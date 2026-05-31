@@ -213,6 +213,18 @@ func GetDeviceStatus(c *gin.Context) {
 	})
 }
 
+func CheckActivationCodeStatus(c *gin.Context) {
+	activationCode := strings.TrimSpace(c.Query("activationCode"))
+	if activationCode == "" {
+		common.ApiErrorMsg(c, "Activation code is required")
+		return
+	}
+
+	common.ApiSuccess(c, gin.H{
+		"valid": model.IsActivationCodeValid(activationCode),
+	})
+}
+
 func SetDeviceInfo(c *gin.Context) {
 	var req deviceInfoUpdateRequest
 	if err := common.DecodeJson(c.Request.Body, &req); err != nil {
@@ -307,10 +319,10 @@ func ActivateDevice(c *gin.Context) {
 		return
 	}
 
-		// Recalculate and update device status
-		if err := model.UpdateDeviceStatusByDeviceId(req.DeviceId); err != nil {
-			common.SysError("failed to update device status: " + err.Error())
-		}
+	// Recalculate and update device status
+	if err := model.UpdateDeviceStatusByDeviceId(req.DeviceId); err != nil {
+		common.SysError("failed to update device status: " + err.Error())
+	}
 
 	expiresAt := token.ExpiredTime
 	if expiresAt == -1 {

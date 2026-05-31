@@ -112,6 +112,12 @@ func GetDeviceIdsByActivationCode(activationCode string) ([]string, error) {
 	return deviceIds, err
 }
 
+// IsActivationCodeValid checks whether an activation code maps to a
+// currently-valid token. A token is valid when enabled and not expired/exhausted.
+func IsActivationCodeValid(activationCode string) bool {
+	return isTokenValidForBinding(activationCode)
+}
+
 // isTokenValidForBinding checks whether an activation code maps to a
 // currently-valid token. A token is valid when enabled and not expired/exhausted.
 func isTokenValidForBinding(activationCode string) bool {

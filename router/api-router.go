@@ -310,7 +310,7 @@ func SetApiRouter(router *gin.Engine) {
 		logRoute.Use(middleware.CORS(), middleware.CriticalRateLimit())
 		{
 			logRoute.GET("/token", middleware.TokenAuthReadOnly(), controller.GetLogByKey)
-				logRoute.GET("/token/self", middleware.TokenAuthReadOnly(), controller.GetLogByTokenSelf)
+			logRoute.GET("/token/self", middleware.TokenAuthReadOnly(), controller.GetLogByTokenSelf)
 		}
 		groupRoute := apiRouter.Group("/group")
 		groupRoute.Use(middleware.AdminAuth())
@@ -414,6 +414,7 @@ func SetApiRouter(router *gin.Engine) {
 		devicePublicRoute.Use(middleware.CORS(), middleware.CriticalRateLimit())
 		{
 			devicePublicRoute.GET("/getstatus", controller.GetDeviceStatus)
+			devicePublicRoute.GET("/check-activation", controller.CheckActivationCodeStatus)
 			devicePublicRoute.POST("/setinfo", controller.SetDeviceInfo)
 			devicePublicRoute.POST("/active", controller.ActivateDevice)
 		}
